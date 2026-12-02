@@ -15,8 +15,10 @@ on test => sub {
 	requires 'Test2::V0';
 };
 
-# The maintainer tools in tools/ (make readme, tools/tidy) and perlcritic.
+# The maintainer tools in tools/ (make readme, tools/tidy), perlcritic and
+# cpan-upload (make release).
 on develop => sub {
+	requires 'CPAN::Uploader';
 	requires 'Perl::Critic';
 	requires 'Perl::Tidy', '20250214';
 	requires 'Pod::Markdown';

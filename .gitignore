@@ -6,6 +6,9 @@ HANDOVER.md
 DECISIONS.md
 PLAN.md
 
+# The maintainer's release checklist, kept locally
+RELEASING.md
+
 # The libtfdemo release tarballs tools/fetch-libtfdemo.sh downloads
 /.cache/
 

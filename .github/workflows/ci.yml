@@ -1,0 +1,204 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+# The demo the tests read (process-6v6.dem): the asset of the test-data-2
+# release of tf-demo-parser-cpp, pinned by its SHA-256. Tests that need it
+# skip without TFDEMO_TEST_DEMOS.
+env:
+  TEST_DATA_URL: https://github.com/davenonymous/tf-demo-parser-cpp/releases/download/test-data-2/tf-demo-parser-cpp-test-data-2.tar.xz
+  TEST_DATA_SHA256: 2c06804e7e96440a237ea600fd84e2cfc5517c140b2ff79512a8ee11548a97b4
+
+jobs:
+  # Fetches and checks the test demo once, cached under its SHA-256, and
+  # hands it to the other jobs as an artifact, which works the same on
+  # every runner and in the FreeBSD VM.
+  test-data:
+    name: Test demo
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Restore the test demo
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: test-demos
+          key: tfdemo-test-data-${{ env.TEST_DATA_SHA256 }}
+
+      - name: Download and check the test demo
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl --fail --silent --show-error --location --output test-data.tar.xz "$TEST_DATA_URL"
+          echo "$TEST_DATA_SHA256  test-data.tar.xz" | sha256sum --check --strict
+          mkdir test-demos
+          tar -xJf test-data.tar.xz -C test-demos
+          test -f test-demos/process-6v6.dem
+
+      - name: Hand the test demo to the other jobs
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-demos
+          path: test-demos
+          retention-days: 1
+
+  test:
+    name: Perl ${{ matrix.perl }} on ${{ matrix.os }}
+    needs: test-data
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        distribution: [default]
+        perl:
+          - '5.44.0'
+          - '5.42.3'
+          - '5.40.5'
+          - '5.38.5'
+          - '5.36.3'
+          - '5.34.3'
+          - '5.32.1'
+          - '5.30.3'
+          - '5.28.3'
+          - '5.26.3'
+        include:
+          # clang and libc++
+          - os: macos-latest
+            distribution: default
+            perl: latest
+          # Strawberry brings its Perl together with the MinGW gcc, g++
+          # and gmake it builds with. Git Bash puts its own MSYS perl
+          # first in PATH, so Windows runs the steps in PowerShell.
+          - os: windows-latest
+            distribution: strawberry
+            perl: latest
+            shell: pwsh
+
+    defaults:
+      run:
+        shell: ${{ matrix.shell || 'bash' }}
+
+    env:
+      TFDEMO_TEST_DEMOS: ${{ github.workspace }}/test-demos
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Fetch the test demo
+        uses: actions/download-artifact@v8
+        with:
+          name: test-demos
+          path: test-demos
+
+      - name: Set up Perl ${{ matrix.perl }}
+        uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: ${{ matrix.perl }}
+          distribution: ${{ matrix.distribution }}
+          install-modules-with: cpanm
+
+      - name: Show Perl configuration
+        run: perl -V
+
+      - name: Install declared dependencies
+        run: cpanm --installdeps --notest --verbose .
+
+      # Makefile.PL fetches the libtfdemo sources libtfdemo.lock pins
+      # with tools/fetch-libtfdemo.sh (sh and curl).
+      - name: Configure
+        run: perl Makefile.PL
+
+      # the commands below work unchanged in bash and PowerShell
+      - name: Build
+        run: perl -MConfig -e 'system($Config{make}) == 0 or exit 1'
+
+      - name: Test
+        env:
+          # parallel test runs need select() on pipes, which Windows lacks
+          HARNESS_OPTIONS: ${{ runner.os == 'Windows' && 'j1' || 'j4' }}
+        run: perl -MConfig -e 'system($Config{make}, q(test)) == 0 or exit 1'
+
+      - name: Verbose test re-run on failure
+        if: failure()
+        run: prove -vb t
+
+  freebsd:
+    name: Perl from pkg on FreeBSD
+    needs: test-data
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Fetch the test demo
+        uses: actions/download-artifact@v8
+        with:
+          name: test-demos
+          path: test-demos
+
+      - name: Build and test in a FreeBSD VM
+        # GitHub has no BSD runners; this boots a FreeBSD VM on the Linux
+        # runner and runs the scripts inside it, in a copy of the
+        # workspace. The packaged Perl is the one FreeBSD users have, and
+        # the base system's clang builds libtfdemo.
+        uses: vmactions/freebsd-vm@v1
+        with:
+          prepare: pkg install -y perl5 p5-App-cpanminus curl
+          run: |
+            set -e
+            perl -V
+            cpanm --installdeps --notest --verbose .
+            perl Makefile.PL
+            MAKE=$(perl -MConfig -e 'print $Config{make}')
+            $MAKE
+            TFDEMO_TEST_DEMOS="$PWD/test-demos" HARNESS_OPTIONS=j4 $MAKE test
+
+  release-checks:
+    name: Lint and distribution check
+    needs: test-data
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Fetch the test demo
+        uses: actions/download-artifact@v8
+        with:
+          name: test-demos
+          path: test-demos
+
+      - name: Set up Perl
+        uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: latest
+          install-modules-with: cpanm
+
+      - name: Install declared dependencies
+        run: cpanm --installdeps --with-develop --notest .
+
+      - name: Configure and build
+        run: |
+          perl Makefile.PL
+          make
+
+      - name: Module versions agree
+        run: make version-check
+
+      - name: Code is tidy
+        run: make tidy-check
+
+      - name: perlcritic
+        run: make critic
+
+      - name: Distribution builds and passes its tests
+        env:
+          TFDEMO_TEST_DEMOS: ${{ github.workspace }}/test-demos
+        run: make disttest

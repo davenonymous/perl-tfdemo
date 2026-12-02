@@ -181,11 +181,11 @@ WriteMakefile(
 		dynamic_config => 0,
 		provides       => collectProvides(),
 
-		# The maintainer tools in tools/ (make readme, tools/tidy) and
-		# perlcritic.
+		# The maintainer tools in tools/ (make readme, tools/tidy),
+		# perlcritic and cpan-upload (make release).
 		prereqs => {
 			develop => {
-				requires => { 'Perl::Critic' => '0', 'Perl::Tidy' => '20250214', 'Pod::Markdown' => '0' },
+				requires => { 'CPAN::Uploader' => '0', 'Perl::Critic' => '0', 'Perl::Tidy' => '20250214', 'Pod::Markdown' => '0' },
 			},
 		},
 		no_index => { directory => [qw(libtfdemo tools t)] },
@@ -230,22 +230,34 @@ readme :
 	}
 	$(PERLRUN) tools/pod2markdown
 
+# --- Lint targets ------------------------------------------------------
+# Usage: make tidy-check   (fails when tools/tidy would change a file)
+#        make critic       (perlcritic with .perlcriticrc)
+
+.PHONY: tidy-check critic
+
+tidy-check :
+	$(PERLRUN) tools/tidy --check $$(git ls-files '*.pm' '*.pl' '*.t' Makefile.PL tools/pod2markdown tools/tidy)
+
+critic :
+	perlcritic lib t tools Makefile.PL
+
 # --- Release target ----------------------------------------------------
 # Usage: make release
 #
-# Tests the dist via `make disttest` and builds the tarball via
-# `make dist` (disttest alone only creates the unpacked directory), then
-# prints the command that tags the release. Nothing is uploaded: CI
-# makes the GitHub release from the pushed tag v$(VERSION).
+# Tests the dist via `make disttest`, builds the tarball via
+# `make dist` (disttest alone only creates the unpacked directory),
+# then uploads it to CPAN with cpan-upload (from CPAN::Uploader).
 # Refuses to run if the git working tree is dirty, if any module's
-# $VERSION differs from the one in lib/Games/TF2/Demo.pm, if the tag
-# v$(VERSION) already exists, or if the GitHub CI run (workflow
-# perl.yml) of HEAD has not passed (ci-check, which needs gh).
+# $VERSION differs from the one in lib/Games/TF2/Demo.pm, if the code
+# is not tidy (tidy-check) or perlcritic objects (critic), if a tag for
+# the current $(VERSION) already exists, or if the GitHub CI run of
+# HEAD has not passed (ci-check, which needs gh). See RELEASING.md.
 #
 # disttest and dist run as separate sub-makes on purpose: as
 # prerequisites of one target they would share a single distdir
 # build, and the tarball would pack the blib/ that disttest left
-# behind.
+# behind. PAUSE refuses to index such a tarball.
 
 .PHONY: release release-check ci-check version-check
 
@@ -258,7 +270,7 @@ ci-check :
 	    exit 1; \
 	}
 	@commit=$$(git rev-parse HEAD) || exit 1; \
-	run=$$(gh run list --workflow perl.yml --commit "$$commit" --limit 1 --json status,conclusion --jq '.[] | "\(.status) \(.conclusion)"') || exit 1; \
+	run=$$(gh run list --workflow ci.yml --commit "$$commit" --limit 1 --json status,conclusion --jq '.[] | "\(.status) \(.conclusion)"') || exit 1; \
 	case "$$run" in \
 	    "completed success") ;; \
 	    "") echo "ERROR: no CI run for $$commit; push it and wait for CI first."; exit 1 ;; \
@@ -266,7 +278,7 @@ ci-check :
 	    *) echo "ERROR: the CI run for $$commit has not finished; wait with gh run watch."; exit 1 ;; \
 	esac
 
-release-check : version-check ci-check
+release-check : version-check tidy-check critic ci-check
 	@git diff-index --quiet HEAD -- || { \
 	    echo "ERROR: git working tree is dirty; commit or stash first."; \
 	    exit 1; \
@@ -275,26 +287,35 @@ release-check : version-check ci-check
 	    echo "ERROR: tag v$(VERSION) already exists; bump \$$VERSION in lib/Games/TF2/Demo.pm and the other modules."; \
 	    exit 1; \
 	fi
+	@command -v cpan-upload >/dev/null 2>&1 || { \
+	    echo "ERROR: cpan-upload not found in PATH; cpanm CPAN::Uploader"; \
+	    exit 1; \
+	}
+	@test -r $(HOME)/.pause || { \
+	    echo "ERROR: ~/.pause not found; see RELEASING.md for the format."; \
+	    exit 1; \
+	}
 
 release :: release-check
 	$(MAKE) disttest
 	$(MAKE) dist
 	@test -f $(DISTVNAME).tar.gz || { \
-	    echo "ERROR: $(DISTVNAME).tar.gz was not built."; \
+	    echo "ERROR: $(DISTVNAME).tar.gz was not built; refusing to upload."; \
 	    exit 1; \
 	}
-	@if tar tzf $(DISTVNAME).tar.gz | grep -qE '/(blib/|Makefile$$|MYMETA\.|pm_to_blib)'; then \
-	    echo "ERROR: $(DISTVNAME).tar.gz contains build artefacts."; \
+	@if tar tzf $(DISTVNAME).tar.gz | grep -qE '/(blib/|Makefile$$|MYMETA\.|pm_to_blib|lib/Games/TF2/Demo\.c$$|[^/]*\.(o|obj|so|bs)$$)'; then \
+	    echo "ERROR: $(DISTVNAME).tar.gz contains build artefacts; refusing to upload."; \
 	    exit 1; \
 	fi
 	@if ! tar tzf $(DISTVNAME).tar.gz | grep -q '/libtfdemo/include/tfdemo\.h$$'; then \
-	    echo "ERROR: $(DISTVNAME).tar.gz does not carry the libtfdemo sources."; \
+	    echo "ERROR: $(DISTVNAME).tar.gz does not carry the libtfdemo sources; refusing to upload."; \
 	    exit 1; \
 	fi
+	cpan-upload $(DISTVNAME).tar.gz
 	@echo
-	@echo "Built and tested $(DISTVNAME).tar.gz."
+	@echo "Uploaded $(DISTVNAME).tar.gz to PAUSE."
 	@echo "Next:"
-	@echo "  git tag -a v$(VERSION) -m 'Games::TF2::Demo $(VERSION)'"
-	@echo "  git push origin v$(VERSION)"
+	@echo "  git tag -a v$(VERSION) -m 'Release v$(VERSION)'"
+	@echo "  git push --follow-tags"
 MAKE_FRAG
 }

@@ -95,10 +95,11 @@
 \.obj$
 \.so$
 
-# Maintainer-only files (not shipped): the docs of the repository, and the
-# lock and fetch script of the libtfdemo sources, which the tarball
-# carries in libtfdemo/ instead
+# Maintainer-only files (not shipped): the docs of the repository, the
+# release checklist, and the lock and fetch script of the libtfdemo
+# sources, which the tarball carries in libtfdemo/ instead
 ^docs/
+^RELEASING\.md$
 ^libtfdemo\.lock$
 ^tools/fetch-libtfdemo\.sh$
 ^\.cache/
