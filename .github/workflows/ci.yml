@@ -107,7 +107,7 @@ jobs:
         run: perl -V
 
       - name: Install declared dependencies
-        run: cpanm --installdeps --notest --verbose .
+        run: cpanm --installdeps --with-configure --notest --verbose .
 
       # Makefile.PL fetches the libtfdemo sources libtfdemo.lock pins
       # with tools/fetch-libtfdemo.sh (sh and curl).
@@ -154,7 +154,7 @@ jobs:
           run: |
             set -e
             perl -V
-            cpanm --installdeps --notest --verbose .
+            cpanm --installdeps --with-configure --notest --verbose .
             perl Makefile.PL
             MAKE=$(perl -MConfig -e 'print $Config{make}')
             $MAKE
@@ -182,7 +182,7 @@ jobs:
           install-modules-with: cpanm
 
       - name: Install declared dependencies
-        run: cpanm --installdeps --with-develop --notest .
+        run: cpanm --installdeps --with-configure --with-develop --notest .
 
       - name: Configure and build
         run: |
