@@ -1,0 +1,45 @@
+# Never tracked: Claude's working files and instructions, ADRs, reports
+.claude/
+CLAUDE.md
+/docs/adr/
+HANDOVER.md
+DECISIONS.md
+PLAN.md
+
+# The libtfdemo release tarballs tools/fetch-libtfdemo.sh downloads
+/.cache/
+
+# The libtfdemo sources, copied by Makefile.PL from .cache/libtfdemo/
+/libtfdemo/
+
+# ExtUtils::MakeMaker build artifacts
+/Makefile
+/Makefile.old
+/MYMETA.json
+/MYMETA.yml
+/META_new.json
+/META_new.yml
+/blib/
+/pm_to_blib
+/pm_to_blib.ts
+/blibdirs.ts
+/MANIFEST.bak
+/MANIFEST.SKIP.bak
+
+# XS build products
+/lib/Games/TF2/Demo.c
+/lib/Games/TF2/Demo.o
+/lib/Games/TF2/Demo.bs
+*.o
+*.obj
+*.so
+
+# Release tarballs and staging directories
+/Games-TF2-Demo-*.tar.gz
+/Games-TF2-Demo-*/
+
+# Test and coverage leftovers
+/.prove
+/cover_db/
+/nytprof.out
+/nytprof/
