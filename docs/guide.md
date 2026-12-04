@@ -21,6 +21,7 @@ examples against a test server on `sv_lan 1` with a bot match on `cp_badlands`; 
 - [Players, string tables and the server info](#players-string-tables-and-the-server-info)
 - [Errors](#errors)
 - [Live connections](#live-connections)
+- [RCON](#rcon)
 
 ## Installing from a checkout
 
@@ -439,3 +440,61 @@ catch ($error) {
 ```
 rejected: 8.8.8.8:27015 is no private address (loopback, RFC 1918, link-local, CGNAT, IPv6 unique local or link-local): tfnet players only join servers on sv_lan 1
 ```
+
+## RCON
+
+`Games::TF2::Server::Rcon` runs console commands on a server over the Source RCON protocol: the tool for tests
+and scripts that set a server up, check its state and watch its log. It is plain Perl and blocking, and loads no
+XS. `new` connects and logs in at once; `wait_for_server` retries for a while, for a server that is still
+starting. `run` returns a command's whole output, also when it spans several packets, and when the server
+closed the idle connection (a restart) the next `run` connects again. `cvar` and `set_cvars` read and set
+cvars, `status` parses the console command `status`, and `listen_log` receives the server's log over UDP
+(`logaddress_add`); a listener registers again after a reconnect and removes its address when it goes away.
+
+Against the test server, with two bots added:
+
+```perl
+use v5.26;
+use Games::TF2::Server::Rcon;
+
+my $rcon = Games::TF2::Server::Rcon->wait_for_server(
+	port     => 27515,
+	password => 'tf2dev',
+	seconds  => 120,
+);
+say $rcon->run('sm version') =~ /(SourceMod Version: .*)/;
+
+my %before = $rcon->set_cvars( mp_timelimit => 30 );
+say 'mp_timelimit was ', $before{mp_timelimit}, ', is ', $rcon->cvar('mp_timelimit');
+$rcon->set_cvars(%before);
+
+$rcon->run('tf_bot_add 2');
+my $status = $rcon->status;
+say $status->map, ', ', scalar( $status->players ), ' of ', $status->max_players, ' players';
+say ' ', $_->user_id, ' ', $_->name, ( $_->bot ? ' (bot)' : '' ) foreach $status->players;
+
+my $log = $rcon->listen_log;
+$rcon->run('say hello');
+while ( my $line = $log->next_line(5) ) {
+	next unless $line->text =~ /say "hello"/;
+	say $line->time, ' ', $line->text;
+	last;
+}
+$log->close;
+$rcon->run('tf_bot_kick all');
+```
+
+```
+SourceMod Version: 1.12.0.7263
+mp_timelimit was 0, is 30
+cp_badlands, 2 of 25 players
+ 6 MindlessElectrons (bot)
+ 7 TAAAAANK! (bot)
+15:51:56 "Console<0><Console><Console>" say "hello"
+```
+
+srcds sends no log to a loopback address, so for a server on this machine the listener gives the server the
+address this machine uses towards other hosts; a server in a container network may need `address` set to the
+address it reaches this machine at. Failures are the errors of the section [Errors](#errors): `Network` and
+`Timeout` when the server cannot be reached or stays silent, `Rejected` for a wrong password, `Argument` for
+an unknown cvar or a command the server cannot take.

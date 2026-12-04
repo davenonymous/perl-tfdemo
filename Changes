@@ -61,3 +61,13 @@ Revision history for Games-TF2-Demo
           player_by_user_id, string_tables, string_table, server_info),
           shared through Games::TF2::Demo::StateReader. Array properties
           of an entity frame are read from the entity of the state.
+        - Games::TF2::Server::Rcon: a blocking Source RCON client in
+          plain Perl. run() returns a command's whole output (UTF-8,
+          several packets, an optional deadline), cvar() and
+          set_cvars() read and set cvars, status() parses the console
+          command status (Games::TF2::Server::Rcon::Status with its
+          players, SteamID64s), listen_log() receives the server's log
+          over UDP (Games::TF2::Server::Rcon::Log and LogLine),
+          wait_for_server() retries until a starting server answers,
+          and run() connects again when the server closed the idle
+          connection. Failures are Games::TF2::Demo::Error objects.
