@@ -1,17 +1,27 @@
 use v5.26;
 use warnings;
 use feature 'signatures';
-no warnings 'experimental::signatures';
 
 use utf8;
 use Test2::V0;
 
+# Test2::V0 turns every warning on again.
+no warnings 'experimental::signatures';
+
 use lib 't/lib';
 use Games::TF2::Server::Rcon;
+use Time::HiRes qw(sleep);
 
 skip_all('the fake RCON server needs a real fork') if $^O eq 'MSWin32';
 
 require FakeRcon;
+
+# The server closes the connection after its last answer, which may reach
+# the client after a run returned: a run before would still use it.
+sub wait_for_close () {
+	sleep 0.5;
+	return;
+}
 
 sub error_of ($code) {
 	my $error = dies { $code->() };
@@ -72,7 +82,8 @@ subtest 'cvars' => sub {
 
 subtest 'reconnect' => sub {
 	my $connections = $rcon->run('connections');
-	is( $rcon->run('close_after'), "bye\n",                 'the server answers, then closes the connection' );
+	is( $rcon->run('close_after'), "bye\n", 'the server answers, then closes the connection' );
+	wait_for_close();
 	is( $rcon->run('connections'), $connections + 1 . "\n", 'the next run connects again' );
 
 	isa_ok( error_of( sub { $rcon->run('close') } ), ['Games::TF2::Demo::Error::Network'], 'a connection lost during a command' );

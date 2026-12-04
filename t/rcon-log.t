@@ -10,6 +10,7 @@ use lib 't/lib';
 use Games::TF2::Server::Rcon;
 use Encode ();
 use Games::TF2::Server::Rcon::LogLine;
+use Time::HiRes qw(sleep);
 
 subtest 'log datagrams' => sub {
 	my $line = Games::TF2::Server::Rcon::LogLine->parse( "\xFF\xFF\xFF\xFFRL 12/04/2026 - 10:11:12: " . Encode::encode( "UTF-8", "\"Dave<3>\" say \"Grüße\"" ) . "\n\0" );
@@ -40,6 +41,9 @@ subtest 'the listener on a server' => sub {
 	is( $log->next_line(0.2),                         undef,                                 'no line within the seconds' );
 
 	is( $rcon->run('close_after'), "bye\n", 'the server closes the connection' );
+
+	# The close may reach the client after the answer: wait for it.
+	sleep 0.5;
 	$rcon->run('emit after reconnect');
 	is( $log->next_line(2)->text, 'after reconnect', 'the listener registered again after the reconnect' );
 
